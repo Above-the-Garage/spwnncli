@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"runtime"
 	"strings"
@@ -265,26 +266,64 @@ func runCrayCray(dict *spwnn.SpwnnDictionary) {
 	}
 }
 
+// classHelp explains the class column in the -check and -test -out TSV
+const classHelp = `
+TSV class values for -check and -test -out:
+  unique  the word itself is the only best match
+  tied    the word shares the best score with other words
+  beaten  the word is not among the best matches
+  empty   no matches at all
+`
+
+// usageError prints the error followed by the full help, then exits
+func usageError(err error) {
+	fmt.Fprintf(os.Stderr, "Error: %v\n\n", err)
+	flag.Usage()
+	os.Exit(2)
+}
+
 func main() {
 
-	wordToCorrect := flag.String("word", "", "correct one word and exit; without -word, -test or -craycray, reads words interactively from stdin")
+	wordToCorrect := flag.String("word", "", "correct one word and exit; without -word, -test, -craycray, -stats or -check, reads words interactively from stdin")
 	dictFlag := flag.String("dict", "knownWords.txt", "dictionary file to use")
 	lengthFlag := flag.String("length", "any", "'any' keeps best matches of any length; 'same' keeps only those the same length as -word")
 	scoringFlag := flag.String("scoring", "capped", "'capped' credits each letter pair at most as often as the dictionary word has it; 'original' credits every repeat")
 	crayCrayFlag := flag.Bool("craycray", false, "run a set of horribly misspelled words and show what each one finds")
 	testFlag := flag.Bool("test", false, "run self-test on -dict: each word should correct to itself (uses -length same unless -length is given)")
+	statsFlag := flag.Bool("stats", false, "write letter-pair stats for every -dict word as TSV, most repeated pairs first\n(columns: word, len, total_pairs, distinct, repeated, ratio, top_pair, top_count)")
+	checkFlag := flag.String("check", "", "correct each word in `FILE` (one per line) with all four combinations of -scoring capped/original and -length same/any, and write TSV\n(columns: word, repeated, scoring, length, class, n_results, score, results)")
+	outFlag := flag.String("out", "", "with -stats or -check, write the TSV to `FILE` instead of stdout;\nwith -test, also write one TSV line per dictionary word to FILE\n(columns: word, repeated, class, n_results, results)")
+	flag.Usage = func() {
+		fmt.Fprintf(flag.CommandLine.Output(), "Usage of spwnncli:\n")
+		flag.PrintDefaults()
+		fmt.Fprint(flag.CommandLine.Output(), classHelp)
+	}
 	flag.Parse()
 
+	if flag.NArg() > 0 {
+		usageError(fmt.Errorf("unexpected argument %q", flag.Arg(0)))
+	}
 	var err error
 	scoring, err = parseScoring(*scoringFlag)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		usageError(err)
 	}
 	lengthMatch, err = parseLength(*lengthFlag)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
+		usageError(err)
+	}
+	if *outFlag != "" && !*testFlag && !*statsFlag && *checkFlag == "" {
+		usageError(fmt.Errorf("-out needs -stats, -check or -test"))
+	}
+	if _, err := os.Stat(*dictFlag); err != nil {
+		usageError(err)
+	}
+	var checkWords []string
+	if *checkFlag != "" {
+		checkWords, err = readWordList(*checkFlag)
+		if err != nil {
+			usageError(err)
+		}
 	}
 	// The self-test expects exactly one winner per word, so it has always
 	// kept only same-length words; do that unless -length was given.
@@ -292,25 +331,67 @@ func main() {
 		lengthMatch = spwnn.SameLength
 		*lengthFlag = "same"
 	}
-	fmt.Printf("Pair scoring: %s; length match: %s\n", *scoringFlag, *lengthFlag)
+
+	// TSV output: stdout unless -out is given; then progress lines go to stderr
+	var out io.Writer = os.Stdout
+	var info io.Writer = os.Stdout
+	var outFile *os.File
+	var buffered *bufio.Writer
+	if *outFlag != "" {
+		outFile, err = os.Create(*outFlag)
+		if err != nil {
+			usageError(err)
+		}
+		buffered = bufio.NewWriter(outFile)
+		out = buffered
+	} else if *statsFlag || *checkFlag != "" {
+		info = os.Stderr
+	}
+
+	if *checkFlag == "" {
+		fmt.Fprintf(info, "Pair scoring: %s; length match: %s\n", *scoringFlag, *lengthFlag)
+	}
 
 	dictFilename = *dictFlag
 	loadStart := time.Now()
 	dict := spwnn.ReadDictionary(dictFilename)
-	fmt.Printf("%d words in dictionary, loaded in %v\n", dict.WordCount(), time.Since(loadStart).Round(time.Millisecond))
+	fmt.Fprintf(info, "%d words in dictionary, loaded in %v\n", dict.WordCount(), time.Since(loadStart).Round(time.Millisecond))
 
 	if *crayCrayFlag {
 		runCrayCray(dict)
 		os.Exit(0)
 	}
 
+	// finish flushes and closes the -out file, then exits
+	finish := func(code int) {
+		if buffered != nil {
+			buffered.Flush()
+			outFile.Close()
+		}
+		os.Exit(code)
+	}
+
+	if *statsFlag {
+		writeStats(dict, out)
+		finish(0)
+	}
+
+	if *checkFlag != "" {
+		writeCheck(dict, checkWords, out)
+		finish(0)
+	}
+
 	if *testFlag {
 		failed := checkMisspellings(dict)
-		benchmarkParallel(dict.Words(), "", true)
-		if failed != 0 {
-			os.Exit(1)
+		if *outFlag != "" {
+			selfTestTSV(dict.Words(), out)
+		} else {
+			benchmarkParallel(dict.Words(), "", true)
 		}
-		os.Exit(0)
+		if failed != 0 {
+			finish(1)
+		}
+		finish(0)
 	}
 
 	if len(*wordToCorrect) != 0 {
