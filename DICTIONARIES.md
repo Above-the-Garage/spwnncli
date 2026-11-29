@@ -18,11 +18,11 @@ are the cleanest input.
 
 | File | Lines | Bytes | Format | Same as |
 |---|---|---|---|---|
-| knownWords.txt (default) | 49,167 | 448,261 | lowercase, LF, 3,655 lines with `'` (possessives) | knownWords-49000.txt |
-| knownWords-49000.txt | 49,167 | 448,261 | as above | knownWords.txt |
+| knownWords.txt (default) | 49,163 | 448,209 | lowercase, LF, 3,655 lines with `'` (possessives) | knownWords-49000.txt |
+| knownWords-49000.txt | 49,163 | 448,209 | as above | knownWords.txt |
 | knownWords-23000.txt | 23,115 | 200,777 | mixed case, LF, 307 with `'`, 22 with Latin-1 accented bytes | american.sml+.mwl minus affix flags |
 | american.sml+.mwl | 23,115 | 269,976 | ispell munched list (`word/FLAGS`), mixed case, Latin-1 | |
-| knownWords-370000.txt | 370,074 | 3,864,231 | lowercase a-z only, LF, no trailing newline | (dwyl words_alpha minus 41 concatenations, see below) |
+| knownWords-370000.txt | 370,069 | 3,864,169 | lowercase a-z only, LF, no trailing newline | (dwyl words_alpha minus 41 concatenations and 5 typo words, see below) |
 | dwyl-english-words-words_alpha.txt | 370,103 | 3,864,812 | as above | |
 | knownWords-scowl60.txt | 87,780 | 815,351 | lowercase a-z only, LF, sorted, unique | |
 | knownWords-scowl70.txt | 127,770 | 1,220,221 | lowercase a-z only, LF, sorted, unique | |
@@ -55,7 +55,10 @@ Identical pairs were verified with `cmp`.
   `procotols` from both files. knownWords.txt was swapped to other lists and
   back several times (5cbf831, ff1c555, 7744c82, a357d8e, fd0619a); since
   4daa00b (2023-08-11, "Back to 49000 sized default dictionary.") it is
-  byte-identical to knownWords-49000.txt.
+  byte-identical to knownWords-49000.txt. On 2026-11-28 the typos
+  `distritbute`, `distritbuted`, `distritbutes`, and `distritbuting` were
+  removed from both files (the correct forms were already present), leaving
+  49,163 words; the files remain byte-identical.
 * **Evidence (Fact, measured 2026-10-24):** all lowercase, including proper
   names (`aarhus`, `aaron`); 3,655 possessive entries (`abbey's`). 19,277 of the
   23,113 lowercased american.sml+.mwl words are in it. 42,440 of its words are
@@ -109,6 +112,10 @@ Identical pairs were verified with `cmp`.
   caducecaducean, greggriffin and burgheristh. The 4 new words are
   preobtruding, snailfishes, affused and affusing; fragments like "exc",
   "isth" and "caduce" and labels like "archaic" were not added.
+* **Edited (Fact):** on 2026-11-28, the typos `distritbute`, `distritbuted`,
+  `distritbutes`, `distritbuting`, and `procotols` were removed (the correct
+  forms were already present). dwyl-english-words-words_alpha.txt is still
+  left unchanged as the original.
 * **Snapshot date (Best guess):** compared with upstream on 2026-10-24, this copy
   still has `acceleratorh` (removed upstream 2020-08-24), has `cryptocurrency`
   (added 2020-04-10), and lacks `nerdy`/`abled` (added April 2022) and `cyber`
